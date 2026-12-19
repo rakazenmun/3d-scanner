@@ -1,37 +1,47 @@
+import argparse
 import cv2
 
-aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_5X5_50)
-board = cv2.aruco.CharucoBoard((7, 5), 0.025, 0.01875, aruco_dict)
-detector = cv2.aruco.CharucoDetector(board)
+INNER_COLS = 9  # 10x7 checkerboard -> 9x6 inner corners
+INNER_ROWS = 6
 
-cap = cv2.VideoCapture(0)
-if not cap.isOpened():
-    raise RuntimeError("Could not open webcam. Check macOS Camera permissions for Terminal.")
 
-print("Hold your printed board up to the camera. Press 'q' to quit.")
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--cam", type=int, default=1, help="Camera index (try 1 or 0 on macOS)")
+    args = p.parse_args()
 
-while True:
-    ok, frame = cap.read()
-    if not ok:
-        break
+    cap = cv2.VideoCapture(args.cam)
+    if not cap.isOpened():
+        raise RuntimeError(f"Could not open camera index {args.cam}")
 
-    corners, ids, marker_corners, marker_ids = detector.detectBoard(frame)
+    print(f"Opened camera {args.cam}. Hold your printed board up to the camera. Press 'q' or ESC to quit.")
+    criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
 
-    if marker_ids is not None:
-        cv2.aruco.drawDetectedMarkers(frame, marker_corners, marker_ids)
+    while True:
+        ret, frame = cap.read()
+        if not ret:
+            continue  # Wait for macOS webcam warm-up frames instead of exiting
 
-    n_corners = 0 if ids is None else len(ids)
-    if corners is not None and ids is not None and n_corners > 0:
-        for pt in corners.reshape(-1, 2):
-            cv2.circle(frame, (int(pt[0]), int(pt[1])), 5, (0, 255, 0), -1)
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        found, corners = cv2.findChessboardCorners(gray, (INNER_COLS, INNER_ROWS), None)
 
-    color = (0, 255, 0) if n_corners >= 12 else (0, 165, 255)
-    cv2.putText(frame, f"Corners: {n_corners}/24", (20, 40),
-                cv2.FONT_HERSHEY_SIMPLEX, 1, color, 2)
+        if found:
+            corners = cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
+            cv2.drawChessboardCorners(frame, (INNER_COLS, INNER_ROWS), corners, found)
+            cv2.putText(frame, "BOARD DETECTED (9x6)", (20, 40),
+                        cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
+        else:
+            cv2.putText(frame, "Searching for 9x6 corners...", (20, 40),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 140, 255), 2)
 
-    cv2.imshow("Board Test (press q to quit)", frame)
-    if cv2.waitKey(1) & 0xFF == ord("q"):
-        break
+        cv2.imshow("Calibration Board Test", frame)
+        key = cv2.waitKey(1) & 0xFF
+        if key in (27, ord("q"), ord("Q")):
+            break
 
-cap.release()
-cv2.destroyAllWindows()
+    cap.release()
+    cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    main()
